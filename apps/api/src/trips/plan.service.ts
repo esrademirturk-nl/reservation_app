@@ -16,6 +16,15 @@ const NOT_FOUND = {
   message: 'Plan item not found',
 };
 
+/** "HH:mm" or "HH:mm:ss" from the database — compared as text, which sorts correctly. */
+function assertTimeOrder(start?: string | null, end?: string | null) {
+  if (start && end && end.slice(0, 5) <= start.slice(0, 5))
+    throw new BadRequestException({
+      code: 'INVALID_TIMES',
+      message: 'The end time must be after the start time',
+    });
+}
+
 /** The user's own stops in the day plan ("Add to Day 2", "Trevi Fountain at 17:30"). */
 @Injectable()
 export class PlanService {
@@ -37,6 +46,7 @@ export class PlanService {
         code: 'DATE_OUTSIDE_TRIP',
         message: 'Pick a day within the trip',
       });
+    assertTimeOrder(dto.startTime, dto.endTime);
     let title = dto.title;
     if (dto.placeId) {
       const place = await this.db.query.places.findFirst({
@@ -103,6 +113,8 @@ export class PlanService {
     dto: UpdatePlanItemDto,
   ) {
     const row = await this.load(tripId, itemId, userId);
+    // only one side may change: compare with what is already stored
+    assertTimeOrder(dto.startTime ?? row.startTime, dto.endTime ?? row.endTime);
     const [item] = await this.db
       .update(planItems)
       .set(dto)
