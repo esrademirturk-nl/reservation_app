@@ -32,6 +32,9 @@ jobs:
       - run: npm run build
         env:
           GITHUB_PAGES: 'true'
+          # Set the repository variable WAYPAD_API_URL (Settings → Secrets and variables → Actions → Variables)
+          # to e.g. https://api.example.com/api/v1 to turn on sign-in and real data. Empty = demo.
+          VITE_API_URL: ${{ vars.WAYPAD_API_URL }}
       # Single-page app: let GitHub Pages serve index.html for deep links like /trips/rome
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3

@@ -8,6 +8,7 @@ import { DayPlan } from './DayPlan'
 import { Bookings } from './Bookings'
 import { Documents, documentsFor } from './Documents'
 import { TravelBook } from './TravelBook'
+import { isLive } from '../../lib/api'
 
 type Tab = 'overview' | 'plan' | 'bookings' | 'documents' | 'book'
 
@@ -41,7 +42,7 @@ export function TripDetail({ tab }: { tab: Tab }) {
         <div className="relative h-[160px] sm:h-[220px]">
           <Photo src={trip.photo} alt={trip.city} className="!absolute inset-0" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/5 to-transparent" />
-          <span className="absolute bottom-3 right-4 text-[11px] font-medium text-white/75">Photo: {trip.photoCredit}</span>
+          {trip.photoCredit && <span className="absolute bottom-3 right-4 text-[11px] font-medium text-white/75">Photo: {trip.photoCredit}</span>}
         </div>
         <div className="flex flex-col gap-4 px-5 pb-5 pt-5 sm:px-7 md:flex-row md:items-end md:justify-between md:gap-6">
           <div>
@@ -84,7 +85,12 @@ export function TripDetail({ tab }: { tab: Tab }) {
       {tab === 'plan' && <DayPlan trip={trip} />}
       {tab === 'bookings' && <Bookings trip={trip} />}
       {tab === 'documents' && <Documents trip={trip} />}
-      {tab === 'book' && <TravelBook trip={trip} />}
+      {tab === 'book' && (isLive ? (
+        <div className="rounded-2xl border border-dashed border-line bg-surface p-10 text-center">
+          <p className="text-lg font-extrabold text-ink">Travel book is coming soon</p>
+          <p className="mt-1 text-sm text-muted">After your trip, turn your photos and bookings into a printed book.</p>
+        </div>
+      ) : <TravelBook trip={trip} />)}
     </div>
   )
 }

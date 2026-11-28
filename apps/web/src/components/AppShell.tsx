@@ -4,8 +4,10 @@ import { Bell, ChevronsUpDown, CircleHelp, Globe, LayoutGrid, Lightbulb, LogOut,
 import { user } from '../data/demo'
 import { MiniPlayer } from './MiniPlayer'
 import { AddBookingProvider } from './AddBooking'
+import { NewTripProvider } from './NewTrip'
 import { DemoSwitcher } from './DemoSwitcher'
 import { useStoreVersion } from '../lib/store'
+import { isLive, signOut } from '../lib/api'
 
 const nav = [
   { to: '/', label: 'Dashboard', icon: LayoutGrid, end: true },
@@ -38,6 +40,7 @@ export function AppShell() {
   const version = useStoreVersion()
 
   return (
+    <NewTripProvider>
     <AddBookingProvider>
     <div className="min-h-screen bg-bg lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-line bg-surface px-4 py-6 lg:flex">
@@ -72,7 +75,7 @@ export function AppShell() {
             <kbd className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] font-semibold">⌘K</kbd>
           </label>
           <div className="flex items-center gap-2">
-            <DemoSwitcher />
+            {!isLive && <DemoSwitcher />}
             <button
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               onClick={() => setDark(!dark)}
@@ -113,6 +116,7 @@ export function AppShell() {
       </nav>
     </div>
     </AddBookingProvider>
+    </NewTripProvider>
   )
 }
 
@@ -147,7 +151,7 @@ function AvatarMenu({ compact = false }: { compact?: boolean }) {
             <button className={`${item} bg-tint`}><Sparkles size={16} className="text-accent" /> Upgrade plan <span className="ml-auto text-xs font-extrabold text-accent">PRO</span></button>
           </div>
           <div className="border-t border-line pt-2">
-            <button className={`${item} text-error`}><LogOut size={16} /> Log out</button>
+            <button onClick={() => void signOut()} disabled={!isLive} title={isLive ? undefined : 'Not available in the demo'} className={`${item} text-error disabled:opacity-50`}><LogOut size={16} /> Log out</button>
           </div>
         </div>
       )}

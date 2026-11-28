@@ -14,7 +14,10 @@ export interface Booking {
   ref: string
   price: number // EUR
   paid: boolean
-  status: 'confirmed' | 'cancelled'
+  /** pending = imported, waiting for the user to check it */
+  status: 'pending' | 'confirmed' | 'cancelled'
+  /** fields the import was unsure about (live mode) */
+  needsCheck?: string[]
   freeCancellationUntil?: string // ISO date
   checkInOpens?: string // ISO date, flights
   guests?: number

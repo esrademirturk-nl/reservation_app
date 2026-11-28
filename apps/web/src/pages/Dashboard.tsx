@@ -26,6 +26,15 @@ import {
 import { getMode, setMode } from '../lib/store'
 import { TripsMap } from '../components/TripsMap'
 import { useAddBooking } from '../components/AddBooking'
+import { useNewTrip } from '../components/NewTrip'
+import { isLive } from '../lib/api'
+
+/** The demo story is set in the evening; live mode greets by the clock. */
+const greeting = () => {
+  if (!isLive) return 'Good evening'
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+}
 import { Card, IconTile, Photo, ReadinessBar, typeIcon } from '../components/ui'
 import type { Trip } from '../data/types'
 
@@ -41,7 +50,7 @@ export function Dashboard() {
   return (
     <div className="mx-auto flex max-w-[1120px] flex-col gap-7">
       <div>
-        <h1 className="text-[26px] sm:text-[32px] font-extrabold tracking-tight text-ink">Good evening, {user.firstName}</h1>
+        <h1 className="text-[26px] sm:text-[32px] font-extrabold tracking-tight text-ink">{greeting()}, {user.firstName}</h1>
         <p className="mt-1 text-[15px] text-muted">
           {fmtLongToday()} · {trips.length} trips coming up
         </p>
@@ -198,7 +207,7 @@ function Hero({ trip }: { trip: Trip }) {
           </button>
         </div>
       </div>
-      <span className="absolute bottom-3 right-4 text-[11px] font-medium text-white/70">Photo: {trip.photoCredit}</span>
+      {trip.photoCredit && <span className="absolute bottom-3 right-4 text-[11px] font-medium text-white/70">Photo: {trip.photoCredit}</span>}
     </section>
   )
 }
@@ -380,12 +389,13 @@ function WelcomeBack({ trip }: { trip: Trip }) {
 
 function EmptyDashboard() {
   const addBooking = useAddBooking()
+  const newTrip = useNewTrip()
   const [copied, setCopied] = useState(false)
   const card = 'flex flex-col gap-3 rounded-2xl border border-line bg-surface p-5'
   return (
     <div className="mx-auto flex max-w-[1120px] flex-col gap-7">
       <div>
-        <h1 className="text-[26px] font-extrabold tracking-tight text-ink sm:text-[32px]">Good evening, {user.firstName}</h1>
+        <h1 className="text-[26px] font-extrabold tracking-tight text-ink sm:text-[32px]">{greeting()}, {user.firstName}</h1>
         <p className="mt-1 text-[15px] text-muted">{fmtLongToday()} · Welcome to Waypad</p>
       </div>
 
@@ -396,7 +406,8 @@ function EmptyDashboard() {
         <div className="relative flex max-w-[520px] flex-col gap-3 p-6 sm:p-10">
           <span className="text-xs font-extrabold tracking-[0.14em] text-accent-decor">WELCOME TO WAYPAD</span>
           <h2 className="text-[32px] font-extrabold leading-tight tracking-tight text-white sm:text-[44px]">Where to next, {user.firstName}?</h2>
-          <p className="text-[15px] text-white/80">Add your first booking and we’ll build your trip automatically.</p>
+          <p className="text-[15px] text-white/80">{isLive ? 'Start with a trip, then add your bookings to it.' : 'Add your first booking and we’ll build your trip automatically.'}</p>
+          {isLive && <button onClick={newTrip} className="mt-2 self-start rounded-xl bg-highlight px-5 py-2.5 text-sm font-bold text-white hover:brightness-110">Plan a trip</button>}
         </div>
       </section>
 

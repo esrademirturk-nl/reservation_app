@@ -4,6 +4,9 @@ import type { Trip } from '../../data/types'
 import { bookingPos, tripSuggestions } from '../../data/plan'
 import { fmtDay, fmtDayLong, fmtTime, missingNights, tripDays, tripEvents } from '../../lib/trips'
 import { Card, typeIcon } from '../../components/ui'
+import { isLive } from '../../lib/api'
+
+// The trip suggestions below are written for the demo's Rome trip; live mode shows them once the API's suggestions are connected.
 
 const typeLabel = { flight: 'Flight', hotel: 'Hotel', train: 'Train', museum: 'Museum', restaurant: 'Restaurant', tour: 'Tour' }
 
@@ -69,6 +72,7 @@ export function Overview({ trip }: { trip: Trip }) {
       </ol>
 
       <div className="flex flex-col gap-5">
+        {!isLive && (
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-base font-bold text-ink"><Sparkles size={16} className="text-accent-decor" /> Suggestions for this trip</h3>
@@ -87,6 +91,7 @@ export function Overview({ trip }: { trip: Trip }) {
             </div>
           ))}
         </Card>
+        )}
 
         <Card className="overflow-hidden">
           <div className="relative h-[180px] bg-map-sea">
