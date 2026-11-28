@@ -4,6 +4,8 @@ import { CalendarDays, LayoutGrid, List, MoreHorizontal, Plus, Search, Inbox } f
 import type { Trip } from '../data/types'
 import { bookingsFor, completedTrips, daysUntil, fmtDay, fmtRange, fmtTime, nights, readiness, upcomingTrips } from '../lib/trips'
 import { Card, Photo, typeIcon } from '../components/ui'
+import { useNewTrip } from '../components/NewTrip'
+import { isLive } from '../lib/api'
 
 type Tab = 'upcoming' | 'past' | 'unsorted'
 
@@ -12,6 +14,7 @@ export function MyTrips() {
   const tab = (params.get('tab') as Tab) || 'upcoming'
   const [view, setView] = useState<'grid' | 'list'>('grid')
   const [q, setQ] = useState('')
+  const newTrip = useNewTrip()
 
   const match = (t: Trip) => `${t.city} ${t.country}`.toLowerCase().includes(q.toLowerCase())
   const upcoming = upcomingTrips().filter(match)
@@ -43,7 +46,7 @@ export function MyTrips() {
               </button>
             ))}
           </div>
-          <button className="flex items-center gap-2 rounded-xl bg-highlight px-4 py-2.5 text-sm font-bold text-white hover:brightness-110"><Plus size={16} /> New trip</button>
+          <button onClick={newTrip} disabled={!isLive} title={isLive ? undefined : 'Not available in the demo'} className="flex items-center gap-2 rounded-xl bg-highlight px-4 py-2.5 text-sm font-bold text-white hover:brightness-110 disabled:opacity-60"><Plus size={16} /> New trip</button>
         </div>
       </div>
 

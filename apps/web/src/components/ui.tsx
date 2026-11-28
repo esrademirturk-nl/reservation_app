@@ -39,7 +39,7 @@ export function ReadinessBar({ done, total, label = 'Trip readiness' }: { done: 
 export function Photo({ src, alt, className = '', style }: { src: string; alt: string; className?: string; style?: React.CSSProperties }) {
   return (
     <div style={style} className={`relative overflow-hidden bg-gradient-to-br from-[#c9a77c] to-[#7a5a3c] ${className}`}>
-      <img src={src} alt={alt} loading="lazy" className="absolute inset-0 size-full object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
+      {src && <img src={src} alt={alt} loading="lazy" className="absolute inset-0 size-full object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />}
     </div>
   )
 }

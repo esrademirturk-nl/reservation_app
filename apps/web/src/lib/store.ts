@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { bookings, DEMO_TODAY } from '../data/demo'
 import type { Booking } from '../data/types'
+import { isLive } from './api'
 
 /**
  * Tiny demo store. Bookings added through the import flow are pushed into the shared
@@ -23,7 +24,7 @@ const read = (): DemoMode => {
   }
 }
 
-let mode: DemoMode = read()
+let mode: DemoMode = isLive ? 'normal' : read()
 
 // Bookings added in this browser session survive a page reload
 const ADDED = 'waypad-added'
@@ -34,9 +35,10 @@ const loadAdded = (): Booking[] => {
     return []
   }
 }
-loadAdded().forEach((b) => {
-  if (!bookings.some((x) => x.id === b.id)) bookings.push(b)
-})
+if (!isLive)
+  loadAdded().forEach((b) => {
+    if (!bookings.some((x) => x.id === b.id)) bookings.push(b)
+  })
 let version = 0
 const listeners = new Set<() => void>()
 const emit = () => {
@@ -45,7 +47,17 @@ const emit = () => {
 }
 
 export const getMode = () => mode
-export const demoToday = () => MODES.find((m) => m.id === mode)!.today
+/** Local date as YYYY-MM-DD (not UTC, so late evenings don't jump to tomorrow). */
+const localToday = () => {
+  const n = new Date()
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
+}
+
+/** "Today" for every countdown: the real date in live mode, the story's date in the demo. */
+export const demoToday = () => (isLive ? localToday() : MODES.find((m) => m.id === mode)!.today)
+
+/** Live mode: tell every screen that the data was reloaded from the API. */
+export const notifyChanged = () => emit()
 
 export function setMode(m: DemoMode) {
   mode = m

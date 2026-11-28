@@ -14,7 +14,7 @@ interface Props {
 
 export function TripsMap({ trips, nextId }: Props) {
   const home = project(HOME.lon, HOME.lat)
-  const pts = trips.map((t) => ({ t, ...project(t.lon, t.lat) }))
+  const pts = trips.filter((t) => t.lat || t.lon).map((t) => ({ t, ...project(t.lon, t.lat) }))
 
   // Frame all points with padding, keep a 733:300 aspect ratio
   const all = [home, ...pts]

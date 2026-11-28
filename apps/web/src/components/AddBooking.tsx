@@ -4,6 +4,9 @@ import { BarChart3, BedDouble, Check, CheckCircle2, Copy, FileText, Mail, Pencil
 import type { Booking, BookingType } from '../data/types'
 import { user } from '../data/demo'
 import { addBooking } from '../lib/store'
+import { api, ApiError, isLive } from '../lib/api'
+import { useAccount } from '../lib/account'
+import { toBooking, type ApiReservation } from '../lib/live'
 import { fmtDay, fmtRange, gaps, nights, readiness, tripById, upcomingTrips } from '../lib/trips'
 
 /* ---------- context: any "Add booking" button opens the same flow ---------- */
@@ -35,6 +38,8 @@ interface Draft {
   conf: Record<string, Conf>
   file?: string
   checkOutOptions?: string[]
+  /** live mode: the pending reservation the import created */
+  reservationId?: string
 }
 
 const extracted = (file: string): Draft => ({
@@ -62,6 +67,49 @@ const types: { id: BookingType; label: string; icon: typeof Plane }[] = [
   { id: 'restaurant', label: 'Restaurant', icon: Utensils },
 ]
 
+/** API field names → the form's field names */
+const FIELD: Record<string, string> = { startAt: 'start', endAt: 'end', priceCents: 'price' }
+const FORM_FIELDS = ['title', 'provider', 'ref', 'start', 'end', 'location', 'guests', 'price']
+
+/** A reservation the import created becomes a draft the user checks before saving. */
+const fromImport = (r: ApiReservation, file: string): Draft => ({
+  type: r.type,
+  provider: r.provider,
+  title: r.title,
+  ref: r.ref,
+  start: r.startAt,
+  end: r.endAt ?? '',
+  location: r.location ?? '',
+  guests: r.guests ? String(r.guests) : '',
+  price: r.priceCents ? String(r.priceCents / 100) : '',
+  conf: Object.fromEntries([
+    ...FORM_FIELDS.map((k): [string, Conf] => [k, 'High']),
+    ...r.needsCheck.map((k): [string, Conf] => [FIELD[k] ?? k, 'Check']).filter(([k]) => FORM_FIELDS.includes(k)),
+  ]),
+  file,
+  reservationId: r.id,
+})
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Upload a file to POST /imports and wait until the API has read it. */
+async function importFile(file: File, onProgress: (pct: number) => void) {
+  const form = new FormData()
+  form.append('file', file)
+  type Doc = { id: string; status: 'processing' | 'parsed' | 'failed'; error: string | null; reservations: ApiReservation[] }
+  let doc = await api<Doc>('/imports', { method: 'POST', form })
+  for (let i = 0; doc.status === 'processing' && i < 60; i++) {
+    onProgress(Math.min(95, 30 + i * 5))
+    await wait(1000)
+    doc = await api<Doc>(`/imports/${doc.id}`)
+  }
+  if (doc.status === 'processing') throw new Error('Reading the file is taking longer than usual. It will appear under Unsorted when it is done.')
+  if (doc.status === 'failed') throw new Error(doc.error || 'This file could not be read. Try another file or add the booking manually.')
+  const r = doc.reservations[0]
+  if (!r) throw new Error('No new booking was found in this file. It may already be in Waypad — otherwise, add it manually.')
+  return r
+}
+
 const suggestTrip = (iso: string) => upcomingTrips().find((t) => iso && iso.slice(0, 10) >= t.start && iso.slice(0, 10) <= t.end)?.id ?? 'unsorted'
 
 /* ---------- modal ---------- */
@@ -69,8 +117,11 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [reading, setReading] = useState<{ name: string; pct: number } | null>(null)
-  const [trip, setTrip] = useState<string>(tripId ?? 'rome')
+  const [trip, setTrip] = useState<string>(tripId ?? (isLive ? upcomingTrips()[0]?.id ?? 'unsorted' : 'rome'))
   const [saved, setSaved] = useState<Booking | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { reload } = useAccount()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -79,7 +130,22 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
 
-  const startReading = (name: string) => {
+  const startReading = (name: string, file?: File) => {
+    setError(null)
+    if (isLive) {
+      if (!file) return
+      setReading({ name, pct: 10 })
+      importFile(file, (pct) => setReading({ name, pct }))
+        .then((r) => {
+          setDraft(fromImport(r, name))
+          // the document's dates decide the trip, even when the modal was opened from another trip
+          setTrip(r.tripId ?? suggestTrip(r.startAt))
+          setStep(2)
+        })
+        .catch((e) => setError(e instanceof ApiError ? e.detail : e instanceof Error ? e.message : 'Upload failed'))
+        .finally(() => setReading(null))
+      return
+    }
     setReading({ name, pct: 5 })
     let pct = 5
     const t = window.setInterval(() => {
@@ -95,8 +161,51 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
     }, 280)
   }
 
+  /** Live mode: create the reservation (or confirm the imported one) through the API. */
+  const saveLive = async (d: Draft) => {
+    const fields = {
+      type: d.type,
+      title: d.title || 'Untitled booking',
+      provider: d.provider || 'Manual',
+      startAt: d.start.slice(0, 16),
+      location: d.location,
+      priceCents: Math.round((Number(d.price.replace(',', '.')) || 0) * 100),
+      ...(Number(d.guests) > 0 ? { guests: Number(d.guests) } : {}),
+    }
+    const tripField = trip === 'unsorted' ? null : trip
+    let r: ApiReservation
+    if (d.reservationId) {
+      await api<ApiReservation>(`/reservations/${d.reservationId}`, {
+        method: 'PATCH',
+        body: { ...fields, ...(d.ref ? { ref: d.ref } : {}), endAt: d.end ? d.end.slice(0, 16) : null, tripId: tripField },
+      })
+      r = await api<ApiReservation>(`/reservations/${d.reservationId}/confirm`, { method: 'POST' })
+    } else {
+      r = await api<ApiReservation>('/reservations', {
+        method: 'POST',
+        body: { ...fields, ref: d.ref || `MAN-${String(Date.now()).slice(-6)}`, ...(d.end ? { endAt: d.end.slice(0, 16) } : {}), ...(tripField ? { tripId: tripField } : {}) },
+      })
+      // without a trip the API may place it in a trip whose dates match; "Unsorted" means no trip
+      if (!tripField && r.tripId) r = await api<ApiReservation>(`/reservations/${r.id}`, { method: 'PATCH', body: { tripId: null } })
+    }
+    await reload()
+    return toBooking(r)
+  }
+
   const save = () => {
     if (!draft) return
+    if (isLive) {
+      setBusy(true)
+      setError(null)
+      saveLive(draft)
+        .then((b) => {
+          setSaved(b)
+          setStep(3)
+        })
+        .catch((e) => setError(e instanceof ApiError ? e.detail : 'The booking could not be saved. Please try again.'))
+        .finally(() => setBusy(false))
+      return
+    }
     const b: Booking = {
       id: `imp-${Date.now()}`,
       tripId: trip,
@@ -145,6 +254,7 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {error && <p role="alert" className="mx-5 mt-4 rounded-xl bg-highlight-soft px-4 py-3 text-sm font-semibold text-error sm:mx-6">{error}</p>}
           {step === 1 && <ImportStep reading={reading} onFile={startReading} onManual={() => { setDraft(blank()); setTrip(tripId ?? 'unsorted'); setStep(2) }} />}
           {step === 2 && draft && <ReviewStep draft={draft} setDraft={setDraft} trip={trip} setTrip={setTrip} />}
           {step === 3 && saved && <SavedStep b={saved} />}
@@ -157,7 +267,7 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
               <button onClick={onClose} className="ml-auto rounded-xl px-4 py-2 text-sm font-bold text-muted hover:text-ink">Cancel</button>
             </>
           )}
-          {step === 2 && draft && <ReviewFooter draft={draft} onBack={() => setStep(1)} onSave={save} />}
+          {step === 2 && draft && <ReviewFooter draft={draft} busy={busy} onBack={() => { setError(null); setStep(1) }} onSave={save} />}
           {step === 3 && saved && (
             <>
               <button onClick={() => { setDraft(null); setSaved(null); setStep(1) }} className="ml-auto rounded-xl border border-line px-4 py-2.5 text-sm font-bold text-ink hover:bg-tint">Add another</button>
@@ -176,7 +286,7 @@ function AddBookingModal({ tripId, onClose }: { tripId?: string; onClose: () => 
 }
 
 /* ---------- step 1 ---------- */
-function ImportStep({ reading, onFile, onManual }: { reading: { name: string; pct: number } | null; onFile: (name: string) => void; onManual: () => void }) {
+function ImportStep({ reading, onFile, onManual }: { reading: { name: string; pct: number } | null; onFile: (name: string, file?: File) => void; onManual: () => void }) {
   const input = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -197,15 +307,15 @@ function ImportStep({ reading, onFile, onManual }: { reading: { name: string; pc
             <div
               onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
               onDragLeave={() => setDrag(false)}
-              onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files[0]?.name ?? 'booking-confirmation.pdf') }}
+              onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f || !isLive) onFile(f?.name ?? 'booking-confirmation.pdf', f) }}
               className={`flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-5 text-center ${drag ? 'border-link bg-tint/60' : 'border-line'}`}
             >
               <UploadCloud size={26} className="text-link" />
               <p className="text-sm font-bold text-ink">Drag and drop a file</p>
               <p className="text-xs text-muted">PDF, JPG or PNG, up to 10 MB</p>
               <button onClick={() => input.current?.click()} className="mt-1 rounded-xl bg-highlight px-4 py-2 text-sm font-bold text-white hover:brightness-110">Browse files</button>
-              <button onClick={() => onFile('Booking.com-confirmation.pdf')} className="text-xs font-bold text-link">or try a sample confirmation</button>
-              <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.eml" className="hidden" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0].name)} />
+              {!isLive && <button onClick={() => onFile('Booking.com-confirmation.pdf')} className="text-xs font-bold text-link">or try a sample confirmation</button>}
+              <input ref={input} type="file" accept=".pdf,.png,.jpg,.jpeg,.eml,.txt" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f.name, f); e.target.value = '' }} />
             </div>
           )}
         </div>
@@ -260,8 +370,8 @@ function ReviewStep({ draft, setDraft, trip, setTrip }: { draft: Draft; setDraft
   const input = 'w-full rounded-xl border border-line bg-bg px-3 py-2 text-sm font-semibold text-ink outline-none focus:border-link'
 
   return (
-    <div className={`grid grid-cols-1 ${draft.file ? 'lg:grid-cols-[1fr_1.15fr]' : ''}`}>
-      {draft.file && <DocPreview draft={draft} />}
+    <div className={`grid grid-cols-1 ${draft.file && !isLive ? 'lg:grid-cols-[1fr_1.15fr]' : ''}`}>
+      {draft.file && !isLive && <DocPreview draft={draft} />}
       <div className="flex flex-col gap-4 p-5 sm:p-6">
         <div>
           <p className="mb-2 text-xs font-bold text-muted">Booking type</p>
@@ -313,7 +423,7 @@ function ReviewStep({ draft, setDraft, trip, setTrip }: { draft: Draft; setDraft
 
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-tint/60 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-muted">{trip === 'unsorted' ? 'No trip matches these dates' : 'Suggested trip · dates match'}</p>
+            <p className="text-xs font-bold text-muted">{trip === 'unsorted' ? 'No trip matches these dates' : t && draft.start && (draft.start.slice(0, 10) < t.start || draft.start.slice(0, 10) > t.end) ? 'The dates are outside this trip' : 'Suggested trip · dates match'}</p>
             <p className="font-bold text-ink">{t ? `Add to ${t.city}, ${t.country} (${fmtRange(t)})` : 'Keep in Unsorted'}</p>
           </div>
           <select value={trip} onChange={(e) => setTrip(e.target.value)} aria-label="Change trip" className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-bold text-ink">
@@ -369,7 +479,7 @@ function DocPreview({ draft }: { draft: Draft }) {
   )
 }
 
-function ReviewFooter({ draft, onBack, onSave }: { draft: Draft; onBack: () => void; onSave: () => void }) {
+function ReviewFooter({ draft, busy = false, onBack, onSave }: { draft: Draft; busy?: boolean; onBack: () => void; onSave: () => void }) {
   const fields = fieldsFor(draft.type)
   const toCheck = fields.filter((k) => draft.conf[k] === 'Check').length
   const missing = !draft.start || !draft.title || (draft.type === 'hotel' && !draft.end)
@@ -380,8 +490,8 @@ function ReviewFooter({ draft, onBack, onSave }: { draft: Draft; onBack: () => v
         {draft.file ? `${fields.length - toCheck} of ${fields.length} fields look right` : 'Fill in at least the name and date'}
         {toCheck > 0 && <b className="text-highlight"> · {toCheck} to check</b>}
       </span>
-      <button onClick={onSave} disabled={toCheck > 0 || missing} className="rounded-xl bg-highlight px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40">
-        Save booking
+      <button onClick={onSave} disabled={toCheck > 0 || missing || busy} className="rounded-xl bg-highlight px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40">
+        {busy ? 'Saving…' : 'Save booking'}
       </button>
     </>
   )
