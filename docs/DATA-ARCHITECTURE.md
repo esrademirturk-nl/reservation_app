@@ -353,3 +353,4 @@ lake/bronze/snapshots/<customers|consents|preferences|trips|reservations|suggest
 ```
 
 **Phase 1 — still to do:** dbt silver/gold models, funnel dashboard, onboarding/consent screens in the web app.
+**Phase 1 — dbt (done):** `data/dbt` builds silver and gold from the bronze files (customer 360, personalisation features, funnel, import accuracy, suggestion KPIs) with 48 tests, on DuckDB locally and in CI. See [data/README.md](../data/README.md). The API part (tables, consents, tracking, lake export) is in its own pull request.
