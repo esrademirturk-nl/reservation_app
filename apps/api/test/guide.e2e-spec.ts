@@ -210,5 +210,44 @@ describe('City guide & suggestions (e2e)', () => {
       .set(auth)
       .send({ date: '2026-11-13', title: 'x', startTime: '25:00' })
       .expect(400);
+    const backwards = await http()
+      .post(`/api/v1/trips/${rome.id}/plan`)
+      .set(auth)
+      .send({
+        date: '2026-11-13',
+        title: 'x',
+        startTime: '18:00',
+        endTime: '17:00',
+      })
+      .expect(400);
+    expect(backwards.body.code).toBe('INVALID_TIMES');
+  });
+
+  it('keeps end after start when only one time of a stop is edited', async () => {
+    const added = await http()
+      .post(`/api/v1/trips/${rome.id}/plan`)
+      .set(auth)
+      .send({
+        date: '2026-11-14',
+        title: 'Gelato',
+        startTime: '15:00',
+        endTime: '15:30',
+      })
+      .expect(201);
+    const url = `/api/v1/trips/${rome.id}/plan/${added.body.id}`;
+    const out = await http()
+      .patch(url)
+      .set(auth)
+      .send({ endTime: '14:00' })
+      .expect(400);
+    expect(out.body.code).toBe('INVALID_TIMES');
+    await http().patch(url).set(auth).send({ startTime: '16:00' }).expect(400);
+    const moved = await http()
+      .patch(url)
+      .set(auth)
+      .send({ startTime: '16:00', endTime: '16:45' })
+      .expect(200);
+    expect(moved.body).toMatchObject({ startTime: '16:00', endTime: '16:45' });
+    await http().delete(url).set(auth).expect(204);
   });
 });
