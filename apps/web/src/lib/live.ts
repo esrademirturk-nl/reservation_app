@@ -1,6 +1,8 @@
 import { bookings, extraDeadlines, otherBookings, pastTrips, trips, user } from '../data/demo'
 import type { Booking, BookingType, Trip } from '../data/types'
 import { api, type ApiProfile } from './api'
+import { cityInfo, PHOTO_CREDIT } from './cityPhoto'
+import { notifyChanged } from './store'
 
 /**
  * Live mode: the signed-in user's trips and bookings are loaded from the API into the same
@@ -123,6 +125,28 @@ export async function loadAccount() {
   replace(pastTrips, [])
   replace(otherBookings, [])
   replace(extraDeadlines, [])
+  void addMissingPhotos(ts)
+}
+
+/**
+ * Trips created before photos existed (or whose city had no photo at the time) get one now:
+ * shown right away and saved to the trip so it is there next time.
+ */
+async function addMissingPhotos(ts: ApiTrip[]) {
+  const missing = ts.filter((t) => !t.coverPhotoUrl || t.city.lat === null)
+  await Promise.all(
+    missing.map(async (t) => {
+      const info = await cityInfo(t.city.name)
+      const trip = trips.find((x) => x.id === t.id)
+      if (!trip) return
+      if (!trip.lat && !trip.lon && info.lat !== undefined && info.lon !== undefined) Object.assign(trip, { lat: info.lat, lon: info.lon })
+      if (!t.coverPhotoUrl && info.photo) {
+        Object.assign(trip, { photo: info.photo, photoCredit: PHOTO_CREDIT })
+        await api(`/trips/${t.id}`, { method: 'PATCH', body: { coverPhotoUrl: info.photo, coverPhotoCredit: PHOTO_CREDIT } }).catch(() => undefined)
+      }
+    }),
+  )
+  if (missing.length) notifyChanged()
 }
 
 /** Forget the previous user's data (sign-out). */
