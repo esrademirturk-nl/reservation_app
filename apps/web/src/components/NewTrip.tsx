@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { useAccount } from '../lib/account'
 import type { ApiTrip } from '../lib/live'
+import { cityInfo, PHOTO_CREDIT } from '../lib/cityPhoto'
 
 /* any "New trip" button opens the same form (live mode) */
 const Ctx = createContext<() => void>(() => {})
@@ -67,6 +68,7 @@ export function NewTripModal({ onClose }: { onClose: () => void }) {
     setCity(v)
     const known = CITIES[v.trim().toLowerCase()]
     if (known) setCc(known.cc)
+    if (known) void cityInfo(v) // start loading the photo while the rest of the form is filled in
   }
 
   const submit = async (e: FormEvent) => {
@@ -75,6 +77,9 @@ export function NewTripModal({ onClose }: { onClose: () => void }) {
     setBusy(true)
     setError(null)
     const known = CITIES[city.trim().toLowerCase()]
+    // a photo of the city for the trip's hero image (and coordinates for cities not in the list)
+    const info = await cityInfo(city)
+    const coords = known ?? (info.lat !== undefined && info.lon !== undefined ? { lat: info.lat, lon: info.lon } : undefined)
     try {
       const t = await api<ApiTrip>('/trips', {
         method: 'POST',
@@ -82,7 +87,8 @@ export function NewTripModal({ onClose }: { onClose: () => void }) {
           city: city.trim(),
           countryCode: cc,
           country: COUNTRIES.find(([c]) => c === cc)?.[1],
-          ...(known ? { lat: known.lat, lon: known.lon } : {}),
+          ...(coords ? { lat: coords.lat, lon: coords.lon } : {}),
+          ...(info.photo ? { coverPhotoUrl: info.photo, coverPhotoCredit: PHOTO_CREDIT } : {}),
           startDate: start,
           endDate: end,
           travelers: Number(travelers) || 1,
@@ -92,7 +98,7 @@ export function NewTripModal({ onClose }: { onClose: () => void }) {
       onClose()
       navigate(`/trips/${t.id}`)
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : 'Something went wrong. Please try again.')
+      setError(err instanceof ApiError && err.code === 'CITY_UNKNOWN' ? `We couldn't find “${city.trim()}”. Check the spelling (in English, e.g. Munich) and try again.` : err instanceof ApiError ? err.detail : 'Something went wrong. Please try again.')
       setBusy(false)
     }
   }

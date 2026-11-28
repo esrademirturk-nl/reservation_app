@@ -61,7 +61,7 @@ export function Overview({ trip }: { trip: Trip }) {
                   <TriangleAlert size={20} className="flex-none" />
                   <div className="flex-1">
                     <p className="font-bold">No place to stay for the night of {fmtDay(day)}</p>
-                    <p className="text-sm">You check out at 11:00 and fly home the next day.</p>
+                    <p className="text-sm">{isLive ? 'Add a hotel, apartment or other stay for this night.' : 'You check out at 11:00 and fly home the next day.'}</p>
                   </div>
                   <Link to="/suggestions" className="rounded-lg bg-on-highlight-soft px-4 py-2 text-sm font-bold text-highlight-soft">Find a hotel</Link>
                 </div>
@@ -93,6 +93,7 @@ export function Overview({ trip }: { trip: Trip }) {
         </Card>
         )}
 
+        {!isLive && (
         <Card className="overflow-hidden">
           <div className="relative h-[180px] bg-map-sea">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full">
@@ -117,6 +118,7 @@ export function Overview({ trip }: { trip: Trip }) {
           </ol>
           <Link to={`/trips/${trip.id}/plan`} className="block border-t border-line px-4 py-3 text-[13px] font-bold text-link">Open day plan →</Link>
         </Card>
+        )}
       </div>
     </div>
   )
